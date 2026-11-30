@@ -103,11 +103,10 @@ async def test_params_include_fallbacks_thinking_effort_cache(ctx, settings):
     await loop.run(ctx, t)
     p = m.calls[0]
     assert p["model"] == "claude-opus-5-5" and p["max_tokens"] == 16000
-    assert p["thinking"] == {"type": "adaptive"}
+    assert p["thinking"]["type"] == "adaptive"
     assert p["output_config"] == {"effort": "medium"}
-    assert p["betas"] == ["server-side-fallback-2026-07-01"] and p["fallbacks"] == "default"
-    assert p["system"][0]["cache_control"] == {"type": "ephemeral"}
-    assert "cache_control" not in p["system"][1]
+    assert "server-side-fallback-2026-07-01" in p["betas"] and p["fallbacks"] == "default"
+    assert p["system"][0]["cache_control"] == {"type": "ephemeral"} and len(p["system"]) == 1
     assert any(d.get("type") == "web_search_20260209" for d in p["tools"])
     assert p["messages"] == [{"role": "user", "content": "hello"}]
 

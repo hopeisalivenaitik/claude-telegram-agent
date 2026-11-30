@@ -26,6 +26,13 @@ class FakeOutbox:
         self.cards.append((approval_id, text))
         return 900
 
+    async def edit_card(self, message_id, text):
+        pass
+
+
+def last_user(history):
+    return next(m for m in reversed(history) if m["role"] == "user")
+
 
 class FakeLoop:
     def __init__(self, results=None, raise_exc=None):
@@ -55,7 +62,7 @@ async def test_batch_joins_messages(ctx):
     inbox.enqueue(ctx.conn, "user_message", {"text": "second"}, "tg:2")
     loop, out = FakeLoop(), FakeOutbox()
     await process_batch(ctx.conn, loop, ctx, out)
-    assert len(loop.runs) == 1 and loop.runs[0][-1] == {"role": "user", "content": "first\n\nsecond"}
+    assert len(loop.runs) == 1 and last_user(loop.runs[0]) == {"role": "user", "content": "first\n\nsecond"}
     assert out.sent == ["ok"] and out.typed >= 1
     assert {r["status"] for r in ctx.conn.execute("SELECT status FROM inbox")} == {"done"}
 
@@ -82,7 +89,7 @@ async def test_new_message_auto_rejects_pending_approval(ctx):
     await process_batch(ctx.conn, loop, ctx, out)
     assert approvals.get(ctx.conn, aid)["status"] == "rejected"
     assert loop.resumes == []  # no extra model call
-    last = loop.runs[0][-1]
+    last = last_user(loop.runs[0])
     assert last["role"] == "user"
     assert last["content"][0] == {"type": "tool_result", "tool_use_id": "w", "content": AUTO_REJECT}
     assert last["content"][-1] == {"type": "text", "text": "never mind, something else"}
@@ -104,7 +111,7 @@ async def test_stale_approval_decision_ignored(ctx):
     inbox.enqueue(ctx.conn, "approval_decision", {"approval_id": aid, "approved": True}, f"ap:{aid}")
     loop, out = FakeLoop(), FakeOutbox()
     await process_batch(ctx.conn, loop, ctx, out)
-    assert loop.resumes == [] and out.sent == []
+    assert loop.resumes == [] and out.sent == ["That approval is no longer pending (it was rejected)."]
 
 
 async def test_awaiting_approval_sends_card_and_stores_message_id(ctx):
@@ -149,7 +156,7 @@ async def test_agent_task_runs_as_scheduled_turn(ctx):
     inbox.enqueue(ctx.conn, "agent_task", {"text": "send news brief"}, "timer:1:x")
     loop, out = FakeLoop(), FakeOutbox()
     await process_batch(ctx.conn, loop, ctx, out)
-    assert loop.runs[0][-1]["content"] == "[Scheduled task] send news brief"
+    assert last_user(loop.runs[0])["content"] == "[Scheduled task] send news brief"
 
 
 # ---- scheduler ----

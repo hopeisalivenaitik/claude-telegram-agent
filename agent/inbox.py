@@ -28,6 +28,10 @@ def claim_batch(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return rows
 
 
+def mark_appended(conn: sqlite3.Connection, ids: list[int]) -> None:
+    conn.executemany("UPDATE inbox SET appended=1 WHERE id=?", [(i,) for i in ids])
+
+
 def mark_done(conn: sqlite3.Connection, ids: list[int]) -> None:
     conn.executemany("UPDATE inbox SET status='done' WHERE id=?", [(i,) for i in ids])
 

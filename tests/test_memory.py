@@ -35,8 +35,9 @@ def test_history_window_skips_orphan_tool_result(conn):
             ("assistant", [{"type": "text", "text": "a2"}])]
     for role, content in msgs:
         memory.append_message(conn, t, role, content)
+    # window [tool_result, a1, q2, a2] starts mid-exchange -> extended back to q1 (never dropped forward)
     hist = memory.load_history(conn, t, limit=4)
-    assert hist[0] == {"role": "user", "content": "q2"}
-    assert len(hist) == 2
+    assert hist[0] == {"role": "user", "content": "q1"} and len(hist) == 6
+    assert memory.load_history(conn, t, limit=2)[0] == {"role": "user", "content": "q2"}
     full = memory.load_history(conn, t, limit=100)
     assert len(full) == 6 and full[1]["content"] == _tool_use()

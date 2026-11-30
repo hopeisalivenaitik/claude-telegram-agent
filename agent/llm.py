@@ -22,6 +22,8 @@ REJECTED = "User rejected this action; not performed."
 EXPIRED = "Approval expired after 24h; not performed."
 ONE_GATED = "Only one approval-gated action per turn; ask again after this one."
 INTERRUPTED = "Interrupted before this tool ran; not performed."
+CUT_OFF = "Response was cut off before this tool call completed; not run. Try again more concisely."
+BETAS = ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"]
 
 
 @dataclass
@@ -52,6 +54,9 @@ def unanswered_tool_uses(messages: list[dict]) -> list[str]:
 class AgentLoop:
     def __init__(self, client, registry: Registry, settings: Settings):
         self.client, self.registry, self.settings = client, registry, settings
+        # frozen for the process lifetime: system/tools are part of every thinking block's bound prefix
+        self._system = build_system(settings)
+        self._tools = registry.api_definitions()
 
     def _day(self, ctx: ToolContext) -> str:
         return ctx.now().astimezone(ZoneInfo(self.settings.owner_timezone)).strftime("%Y-%m-%d")
@@ -61,7 +66,7 @@ class AgentLoop:
         memory.append_message(ctx.conn, thread_id, role, content)
 
     async def run(self, ctx: ToolContext, thread_id: int) -> RunResult:
-        messages = memory.load_history(ctx.conn, thread_id, self.settings.history_messages)
+        messages = memory.load_history(ctx.conn, thread_id)
         if not messages:
             return RunResult("", "done")
         if messages[-1]["role"] == "assistant":
@@ -69,6 +74,10 @@ class AgentLoop:
             if not dangling:  # already answered (e.g. retry after a failed send)
                 return RunResult(_texts(messages[-1]["content"]) if isinstance(messages[-1]["content"], list)
                                  else messages[-1]["content"], "done")
+            pending = approvals.pending_for_thread(ctx.conn, thread_id)
+            if pending is not None and pending["tool_use_id"] in dangling:
+                # still waiting on the owner (e.g. the card failed to send): re-offer, don't answer it
+                return RunResult("", "awaiting_approval", pending["id"])
             self._append(ctx, thread_id, messages, "user", [_tool_result(i, INTERRUPTED, True) for i in dangling])
         return await self._loop(ctx, thread_id, messages)
 
@@ -97,19 +106,21 @@ class AgentLoop:
         for _ in range(MAX_ITERATIONS):
             if budget.spent_today(ctx.conn, self._day(ctx)) >= self.settings.daily_budget_usd:
                 return RunResult(BUDGET_MSG, "budget")
-            system = build_system(self.settings, memory.get_memory(ctx.conn, "instructions"),
-                                  memory.get_memory(ctx.conn, "notes"), ctx.now())
             response = await self.client.beta.messages.create(
                 model=self.settings.model,
                 max_tokens=16000,
-                system=system,
+                system=self._system,
                 messages=messages,
-                tools=self.registry.api_definitions(),
-                thinking={"type": "adaptive"},
+                tools=self._tools,
+                cache_control={"type": "ephemeral"},
+                thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
                 output_config={"effort": "medium"},
-                betas=["server-side-fallback-2026-07-01"],
+                betas=BETAS,
                 fallbacks="default",
             )
+            dropped = getattr(response, "input_transformations", None)
+            if dropped:
+                log.warning("API dropped/flagged thinking blocks (history edited?): %s", dropped)
             usage = response.usage.model_dump(mode="json") if response.usage else {}
             budget.record(ctx.conn, budget.cost_of(usage), json.dumps(usage), self._day(ctx))
             content = [b.model_dump(mode="json", exclude_none=True) for b in response.content]
@@ -121,6 +132,10 @@ class AgentLoop:
             if stop == "refusal":
                 return RunResult(REFUSED_MSG, "refused")
             if stop != "tool_use":
+                cut = [b["id"] for b in content if b.get("type") == "tool_use"]
+                if cut:  # e.g. max_tokens mid tool call: answer it so the thread stays valid, then continue
+                    self._append(ctx, thread_id, messages, "user", [_tool_result(i, CUT_OFF, True) for i in cut])
+                    continue
                 return RunResult(_texts(content), "done")
 
             results, gated = [], None

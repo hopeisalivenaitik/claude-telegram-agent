@@ -56,6 +56,7 @@ class Outbox(Protocol):
     async def typing(self) -> None: ...
     async def send(self, text: str) -> int | None: ...
     async def send_approval_card(self, approval_id: int, text: str) -> int: ...
+    async def edit_card(self, message_id: int, text: str) -> None: ...
 
 
 class TelegramOutbox:
@@ -94,10 +95,14 @@ class TelegramOutbox:
         msg = await self._retry(self.bot.send_message, self.chat_id, body, reply_markup=kb)
         return msg.message_id
 
+    async def edit_card(self, message_id: int, text: str) -> None:
+        await self.bot.edit_message_text(chunk(text, LIMIT - 100)[0], chat_id=self.chat_id, message_id=message_id)
+
 
 def build_application(settings: Settings, conn: sqlite3.Connection, wake: asyncio.Event) -> Application:
     app = Application.builder().token(settings.telegram_token).build()
-    owner = filters.User(user_id=settings.owner_telegram_id)
+    # owner only, and only new messages (edits must not re-run a request)
+    owner = filters.User(user_id=settings.owner_telegram_id) & filters.UpdateType.MESSAGE
 
     async def on_text(update: Update, _: ContextTypes.DEFAULT_TYPE):
         inbox.enqueue(conn, "user_message", {"text": update.effective_message.text}, f"tg:{update.update_id}")
@@ -124,7 +129,11 @@ def build_application(settings: Settings, conn: sqlite3.Connection, wake: asynci
 
     async def on_memory(update: Update, _):
         notes = memory.get_memory(conn, "notes") or "(nothing saved yet)"
-        await update.effective_message.reply_text(f"What I remember:\n{notes}")
+        instr = memory.get_memory(conn, "instructions") or "(none)"
+        await update.effective_message.reply_text(
+            f"Standing instructions:\n{instr}\n\nWhat I remember:\n{notes}\n\n"
+            "To change any of this, just tell me (e.g. \"forget that I live in Pune\", "
+            "\"from now on, keep answers short\").")
 
     async def on_callback(update: Update, _):
         q = update.callback_query
@@ -137,10 +146,10 @@ def build_application(settings: Settings, conn: sqlite3.Connection, wake: asynci
         aid, ok = parsed
         inbox.enqueue(conn, "approval_decision", {"approval_id": aid, "approved": ok}, f"ap:{aid}")
         wake.set()
-        try:
-            await q.edit_message_text(f"{q.message.text}\n\n{'✅ Approved' if ok else '❌ Rejected'}")
+        try:  # remove the buttons; the worker edits in the real outcome
+            await q.edit_message_reply_markup(reply_markup=None)
         except Exception:
-            log.debug("could not edit approval card", exc_info=True)
+            log.debug("could not update approval card", exc_info=True)
 
     app.add_handler(CommandHandler("start", on_start, filters=owner))
     app.add_handler(CommandHandler("help", on_start, filters=owner))

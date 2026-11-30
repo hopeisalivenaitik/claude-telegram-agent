@@ -105,7 +105,7 @@ def test_describe_code_change_lists_files(reg):
     text = reg.get("gh_propose_code_change").describe(
         {"repo": "me/app", "branch_slug": "fix", "title": "T", "body": "", "base": None,
          "files": [{"path": "a.py", "content": "1\n2\n"}]})
-    assert "me/app" in text and "agent/fix" in text and "a.py (2 lines)" in text
+    assert "me/app" in text and "agent/fix" in text and "a.py (2 lines" in text
 
 
 async def test_truncates_long_results(ctx, reg):

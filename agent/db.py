@@ -7,7 +7,8 @@ import sqlite3
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS inbox(
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, source_id TEXT UNIQUE, payload TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, error TEXT,
+  status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, appended INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
   created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS timers(
   id INTEGER PRIMARY KEY, recurrence TEXT NOT NULL, action TEXT NOT NULL, fire_at TEXT NOT NULL,

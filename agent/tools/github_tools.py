@@ -134,12 +134,21 @@ async def propose_code_change(gh, inp):
     return f"Opened PR on branch {res['branch']}: {res['pr_url']}"
 
 
+def _cut(s: str, n: int = 1500) -> str:
+    s = s or ""
+    return s if len(s) <= n else s[:n] + "\n…(truncated)"
+
+
+PREVIEW_LINES = 25
+SENSITIVE = (".github/", ".gitlab-ci", ".circleci/", "Jenkinsfile", "azure-pipelines")
+
+
 def _d_issue(i):
-    return f"Create issue in {i['repo']}\nTitle: {i['title']}\n\n{i['body'][:1500]}"
+    return f"Create issue in {i['repo']}\nTitle: {i['title']}\n\n{_cut(i['body'])}"
 
 
 def _d_comment(i):
-    return f"Comment on {i['repo']}#{i['number']}:\n\n{i['body'][:1500]}"
+    return f"Comment on {i['repo']}#{i['number']}:\n\n{_cut(i['body'])}"
 
 
 def _d_update(i):
@@ -147,13 +156,22 @@ def _d_update(i):
 
 
 def _d_review(i):
-    return f"Review {i['repo']} PR #{i['number']} as {i['event']}:\n\n{i['body'][:1500]}"
+    return f"Review {i['repo']} PR #{i['number']} as {i['event']}:\n\n{_cut(i['body'])}"
 
 
 def _d_change(i):
-    files = "\n".join(f"• {f['path']} ({len(f['content'].splitlines())} lines)" for f in i["files"])
-    return (f"Open PR in {i['repo']} (base: {i.get('base') or 'default branch'})\n"
-            f"Branch: agent/{slugify(i['branch_slug'])}\nTitle: {i['title']}\n\nFiles:\n{files}\n\n{i['body'][:800]}")
+    parts = [f"Open PR in {i['repo']} (base: {i.get('base') or 'default branch'})",
+             f"Branch: agent/{slugify(i['branch_slug'])}", f"Title: {i['title']}"]
+    if i.get("body"):
+        parts.append(_cut(i["body"], 600))
+    for f in i["files"]:
+        lines = f["content"].splitlines()
+        head = f"── {f['path']} ({len(lines)} lines, full new content)"
+        if any(s in f["path"] for s in SENSITIVE):
+            head += "\n⚠️ CI/workflow file: it can run with repository secrets as soon as the branch is pushed."
+        more = f"\n…(+{len(lines) - PREVIEW_LINES} more lines)" if len(lines) > PREVIEW_LINES else ""
+        parts.append(f"{head}\n" + "\n".join(lines[:PREVIEW_LINES]) + more)
+    return "\n\n".join(parts)
 
 
 FILES = {"type": "array", "items": {"type": "object", "properties": {"path": S, "content": S},
