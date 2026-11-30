@@ -1,0 +1,19 @@
+[Unit]
+Description=24x7 Telegram agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=agent
+WorkingDirectory=/opt/24x7-agent/app
+EnvironmentFile=/opt/24x7-agent/app/.env
+ExecStart=/opt/24x7-agent/app/.venv/bin/python -m agent.main
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/24x7-agent/app/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
