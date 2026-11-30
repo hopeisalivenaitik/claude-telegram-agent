@@ -48,3 +48,11 @@ class Registry:
         custom = [{"name": t.name, "description": t.description, "input_schema": t.input_schema, "strict": True}
                   for t in self._tools.values()]
         return SERVER_TOOLS + custom
+
+
+MAX_RESULT_CHARS = 20000
+TRUNC_MARK = "\n…[truncated]"
+
+
+def truncate(text: str, limit: int = MAX_RESULT_CHARS) -> str:
+    return text if len(text) <= limit else text[:limit] + TRUNC_MARK
