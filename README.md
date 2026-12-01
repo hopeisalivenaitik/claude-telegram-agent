@@ -1,6 +1,8 @@
 # 24x7 Agent
 
-Your personal always-on assistant, reached through a private Telegram bot. It runs on your Claude subscription (through the Claude Code login, with no API key) and your GitHub CLI login.
+A personal, always-on AI assistant you talk to through your own private Telegram bot. It does research, sets reminders, remembers your preferences, and works on your GitHub repos, asking you before it changes anything.
+
+It runs on **your own Claude subscription** through the Claude Code login, so you don't need an Anthropic API key. It uses **your GitHub CLI login** for GitHub. Everything runs on your machine or your own server. There's no hosted service, and your data stays in a local SQLite file.
 
 ## What it can do
 
@@ -33,6 +35,28 @@ If you send several messages quickly, it reads them together as one request. It 
 - **Workflow files:** a card warns ⚠️ when a change touches CI or workflow files.
 
 ## Setup
+
+### Prerequisites
+
+| You need | Why | Get it |
+|---|---|---|
+| **Python 3.12+** | Runs the agent | https://www.python.org/downloads/ |
+| **A Claude subscription** (Pro or Max) and the **Claude Code CLI** | The agent thinks with Claude through your Claude Code login | https://claude.com/claude-code (install it, run `claude`, then `/login`) |
+| **GitHub CLI** (optional) | Lets the agent read and work on your repos | https://cli.github.com (then run `gh auth login`) |
+| **A Telegram account** | The bot is how you talk to the agent | Any Telegram app |
+
+### 0. Get the code
+
+```bash
+git clone https://github.com/hopeisalivenaitik/claude-telegram-agent.git
+cd claude-telegram-agent
+
+python -m venv .venv
+# Windows:
+.venv\Scripts\pip install -r requirements.txt
+# macOS / Linux:
+.venv/bin/pip install -r requirements.txt
+```
 
 ### 1. Telegram bot
 
@@ -70,7 +94,11 @@ To limit the agent to certain repos, create a fine-grained token instead (GitHub
 
 ### 4. Configure `.env`
 
-Copy `.env.example` to `.env` and fill it in:
+Copy the template, then fill in your own values:
+
+```bash
+cp .env.example .env        # Windows (cmd): copy .env.example .env
+```
 
 ```
 TELEGRAM_BOT_TOKEN=7123456789:AAH...      # from @BotFather
@@ -83,21 +111,22 @@ DB_PATH=data/agent.db
 APPROVAL_TIMEOUT_MINUTES=30
 ```
 
-`.env` is git-ignored. Never commit it.
+Only the first two values are required. `.env` is git-ignored, so your token and ID never leave your machine. Keep it that way: never commit `.env` or paste its contents anywhere public.
 
 ## Run it
 
 ```bash
-python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt      # macOS/Linux: .venv/bin/pip
-.venv/Scripts/python -m agent.main                 # macOS/Linux: .venv/bin/python
+# Windows:
+.venv\Scripts\python -m agent.main
+# macOS / Linux:
+.venv/bin/python -m agent.main
 ```
 
 When the log shows `agent up: model=opus tools=22 github=True`, message your bot. The window has to stay open while the bot runs. To run it 24/7 on a Linux server, see [DEPLOY.md](DEPLOY.md).
 
 Only one copy of the bot can run per bot token, so stop the PC copy before starting the server copy.
 
-Run the tests with `.venv/Scripts/python -m pytest -q`.
+Run the tests with `python -m pytest -q` from the activated venv. They need no network and no credentials.
 
 ### Smoke test
 
@@ -127,9 +156,20 @@ scheduler (every 15s) ────┘                              └─► too
 - **Scheduler** (`agent/scheduler.py`): fires due reminders directly, without using Claude.
 - **State:** everything lives in `data/agent.db` (SQLite). Messages are saved before processing, so a crash or restart loses nothing.
 
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `Missing required environment variables: TELEGRAM_BOT_TOKEN…` | `.env` is missing or not in the folder you started from. Run the agent from the project folder. |
+| The bot never replies | Check `OWNER_TELEGRAM_ID` is *your* ID from @userinfobot, and that you pressed **Start** in the bot chat. |
+| `Conflict: terminated by other getUpdates request` | Another copy of the bot is running with the same token. Stop it. |
+| `⚠️ That failed: Claude error: …` | Run `claude` in a terminal and check you're logged in. If you hit your plan's usage limit, wait until it resets. |
+| Usage is billed to an API key instead of your subscription | `ANTHROPIC_API_KEY` is set in your environment or `.env`. Remove it. |
+| `github=False` in the startup log | Run `gh auth login`, or set `GITHUB_TOKEN` in `.env`. |
+
 ## Limits and safety
 
-- **Owner only:** the bot answers one Telegram account.
+- **Owner only:** the bot answers one Telegram account, the `OWNER_TELEGRAM_ID` you set. Everyone else is ignored.
 - **Steps:** each request is capped at 30 steps. A failed request is retried up to 3 times, then you get a "⚠️ That failed" message.
 - **Usage:** usage counts against your Claude subscription. If you hit its limit, requests fail until the limit resets, and reminders keep working.
 - **GitHub writes:** every write needs your approval. There are no delete, force-push or repo-settings tools, and nothing pushes to your default branch.

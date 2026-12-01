@@ -1,7 +1,21 @@
+# Python
 .venv/
+venv/
 __pycache__/
 *.pyc
-.env
-data/
-.superpowers/
 .pytest_cache/
+
+# Secrets — never commit real credentials
+.env
+.env.*
+!.env.example
+
+# Runtime state (database, logs, Claude session files)
+data/
+*.db
+*.db-*
+*.log
+
+# Tooling
+.superpowers/
+.claude/

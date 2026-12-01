@@ -4,7 +4,7 @@
 # as root
 apt update && apt install -y python3 python3-venv git
 useradd --system --create-home --home-dir /opt/24x7-agent agent
-sudo -u agent git clone <your-repo-url> /opt/24x7-agent/app   # or copy the folder with scp
+sudo -u agent git clone https://github.com/hopeisalivenaitik/claude-telegram-agent.git /opt/24x7-agent/app   # or copy the folder with scp
 cd /opt/24x7-agent/app
 sudo -u agent python3 -m venv .venv
 sudo -u agent .venv/bin/pip install -r requirements.txt
