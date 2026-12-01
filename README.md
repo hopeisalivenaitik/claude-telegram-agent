@@ -190,3 +190,7 @@ scheduler (every 15s) ────┘                              └─► too
 - Server hardening, nightly backups and a "bot is down" alert (see [DEPLOY.md](DEPLOY.md))
 
 Design docs: `docs/superpowers/specs/2026-11-30-telegram-agent-design.md` and `docs/superpowers/plans/2026-11-30-telegram-agent.md`. The design docs describe the first, API-key version. The Claude Code login switch came later.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).
