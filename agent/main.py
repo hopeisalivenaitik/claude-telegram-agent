@@ -4,13 +4,12 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from anthropic import AsyncAnthropic
-
-from agent import inbox
+from agent import approvals, inbox
+from agent.approver import Approver
+from agent.claude_runner import ClaudeRunner
 from agent.config import load_settings
 from agent.db import connect
 from agent.github_client import GitHubClient
-from agent.llm import AgentLoop
 from agent.scheduler import scheduler_loop
 from agent.telegram_io import TelegramOutbox, build_application
 from agent.tools import Registry, ToolContext
@@ -31,24 +30,29 @@ async def amain() -> None:
     requeued = inbox.requeue_stale(conn)
     if requeued:
         log.info("requeued %d interrupted events", requeued)
+    stale = approvals.expire_all_pending(conn)
+    if stale:
+        log.info("expired %d approval cards left from before the restart", stale)
 
     github = GitHubClient(settings.github_token) if settings.github_token else None
+    if not github:
+        log.warning("no GitHub token (set GITHUB_TOKEN or run `gh auth login`); GitHub tools disabled")
     tools = reminder_tools() + memory_tools() + (github_tools() if github else [])
-    registry = Registry(tools)
-    client = AsyncAnthropic(api_key=settings.anthropic_api_key)
-    loop = AgentLoop(client, registry, settings)
+    approver = Approver(conn, timeout_s=settings.approval_timeout_minutes * 60)
+    runner = ClaudeRunner(Registry(tools), settings, approver)
     ctx = ToolContext(conn=conn, settings=settings, now=utcnow, github=github)
 
     wake = asyncio.Event()
     wake.set()  # drain anything left from before a restart
-    app = build_application(settings, conn, wake)
+    app = build_application(settings, conn, wake, approver)
     async with app:
         outbox = TelegramOutbox(app.bot, settings.owner_telegram_id)
+        approver.outbox = outbox
         await app.start()
         await app.updater.start_polling(drop_pending_updates=False)
         log.info("agent up: model=%s tools=%d github=%s", settings.model, len(tools), bool(github))
         try:
-            await asyncio.gather(worker_loop(conn, loop, ctx, outbox, wake), scheduler_loop(conn, outbox, wake))
+            await asyncio.gather(worker_loop(conn, runner, ctx, outbox, wake), scheduler_loop(conn, outbox, wake))
         finally:
             await app.updater.stop()
             await app.stop()

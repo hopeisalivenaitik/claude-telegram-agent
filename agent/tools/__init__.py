@@ -8,11 +8,6 @@ from typing import Any, Awaitable, Callable
 
 from agent.config import Settings
 
-SERVER_TOOLS = [
-    {"type": "web_search_20260209", "name": "web_search", "max_uses": 8},
-    {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 8},
-]
-
 
 @dataclass
 class ToolContext:
@@ -44,10 +39,8 @@ class Registry:
     def get(self, name: str) -> Tool | None:
         return self._tools.get(name)
 
-    def api_definitions(self) -> list[dict]:
-        custom = [{"name": t.name, "description": t.description, "input_schema": t.input_schema, "strict": True}
-                  for t in self._tools.values()]
-        return SERVER_TOOLS + custom
+    def all(self) -> list[Tool]:
+        return list(self._tools.values())
 
 
 MAX_RESULT_CHARS = 20000

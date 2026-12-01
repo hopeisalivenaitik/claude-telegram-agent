@@ -8,15 +8,20 @@ sudo -u agent git clone <your-repo-url> /opt/24x7-agent/app   # or copy the fold
 cd /opt/24x7-agent/app
 sudo -u agent python3 -m venv .venv
 sudo -u agent .venv/bin/pip install -r requirements.txt
-sudo -u agent cp .env.example .env && sudo -u agent nano .env   # fill in secrets
+sudo -u agent cp .env.example .env && sudo -u agent nano .env   # fill in secrets (see below)
 chmod 600 .env
 sudo -u agent .venv/bin/python -m pytest -q                      # should be all green
 
 cp deploy/agent.service /etc/systemd/system/agent.service
 systemctl daemon-reload
 systemctl enable --now agent
-journalctl -u agent -f        # watch logs; expect "agent up: model=claude-opus-5-5 ..."
+journalctl -u agent -f        # watch logs; expect "agent up: model=opus ... github=True"
 ```
+
+Logins on the server:
+
+- **Claude:** run `claude setup-token` (on your PC is fine) and set `CLAUDE_CODE_OAUTH_TOKEN=` in `.env`. The Claude Code CLI ships inside the `claude-agent-sdk` package, so nothing else needs installing. Don't set `ANTHROPIC_API_KEY`.
+- **GitHub:** either set `GITHUB_TOKEN` in `.env`, or install the GitHub CLI and run `sudo -u agent gh auth login`.
 
 Only one instance may run per bot token. Stop the local copy on your PC before starting the server copy.
 

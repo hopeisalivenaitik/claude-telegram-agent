@@ -1,4 +1,4 @@
-"""Scheduler: fires due timers and expires stale approvals."""
+"""Scheduler: fires due timers."""
 from __future__ import annotations
 
 import asyncio
@@ -6,7 +6,7 @@ import logging
 import sqlite3
 from datetime import datetime
 
-from agent import approvals, inbox, timers
+from agent import inbox, timers
 from agent.util import utcnow
 
 log = logging.getLogger(__name__)
@@ -26,10 +26,6 @@ async def tick(conn: sqlite3.Connection, outbox, wake, now: datetime) -> None:
                           f"timer:{row['id']}:{row['fire_at']}")
             wake.set()
         timers.complete_fire(conn, row, now)
-
-    for ap in approvals.expired(conn, now):
-        if inbox.enqueue(conn, "approval_decision", {"approval_id": ap["id"], "approved": None}, f"ap-exp:{ap['id']}"):
-            wake.set()
 
 
 async def scheduler_loop(conn, outbox, wake) -> None:

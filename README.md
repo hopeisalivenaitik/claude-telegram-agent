@@ -12,7 +12,7 @@ Design: `docs/superpowers/specs/2026-11-30-telegram-agent-design.md`. Plan: `doc
 ## How it works
 
 ```
-Telegram ─► receiver ─► inbox (SQLite) ─► worker ─► Claude tool loop ─► Telegram
+Telegram ─► receiver ─► inbox (SQLite) ─► worker ─► Claude Code (Agent SDK) ─► Telegram
                         ▲
 scheduler (every 15s) ──┘   (reminders are sent directly, no tokens spent)
 ```
@@ -20,8 +20,10 @@ scheduler (every 15s) ──┘   (reminders are sent directly, no tokens spent)
 The process runs three parts:
 
 - **Receiver.** It reads updates from Telegram by long polling and writes each one to the inbox. No public URL is needed.
-- **Worker.** It takes events from the inbox one batch at a time and runs Claude (`claude-opus-5-5`).
-- **Scheduler.** It fires due reminders and expires approvals that nobody answered.
+- **Worker.** It takes events from the inbox one batch at a time and runs the turn through Claude Code via the Claude Agent SDK, using your Claude login (no API key). Each conversation is one Claude Code session, resumed every turn. Our tools (reminders, memory, GitHub) run in-process; the only built-in tools enabled are WebSearch and WebFetch.
+- **Scheduler.** It fires due reminders.
+
+When Claude wants a GitHub write, the turn pauses and you get a ✅/❌ card. A tap approves or rejects it; sending a new message instead skips it; no answer within `APPROVAL_TIMEOUT_MINUTES` (default 30) expires it.
 
 All state lives in `data/agent.db`. A restart resumes where the agent left off.
 
@@ -29,8 +31,8 @@ All state lives in `data/agent.db`. A restart resumes where the agent left off.
 
 1. **Create the bot.** In Telegram, open **@BotFather**, send `/newbot`, and follow the prompts. Copy the token.
 2. **Find your Telegram user ID.** Message **@userinfobot**, and it replies with your numeric ID. The bot ignores everyone except this ID.
-3. **Get an Anthropic API key** at https://platform.claude.com.
-4. **Create a GitHub fine-grained token.** Go to GitHub → Settings → Developer settings → Fine-grained tokens.
+3. **Claude login.** On your PC, log in once with `claude` (`/login`); the agent uses that login. On a server, run `claude setup-token` and put the token in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Don't set `ANTHROPIC_API_KEY`, or Claude Code bills that key instead of your subscription. Use this for your own bot only; don't share it with other people.
+4. **GitHub.** Run `gh auth login` and you're done: the agent uses the `gh` token when `GITHUB_TOKEN` isn't set. To limit it to certain repos instead, create a fine-grained token (GitHub → Settings → Developer settings → Fine-grained tokens) and set `GITHUB_TOKEN`.
    - **Repository access:** choose the repos the agent may touch.
    - **Permissions:**
      - Contents: Read and write
@@ -69,9 +71,9 @@ Run the tests with `.venv/Scripts/python -m pytest -q`.
 
 ## Limits and safety
 
-- Each request is capped at 25 steps, and each model call at 8 web searches.
+- Each request is capped at 30 steps.
 - A failed request is retried up to 3 times, then the bot tells you it failed.
-- The daily budget is `DAILY_BUDGET_USD`, default $3. When it's reached the bot pauses, but reminders keep working.
+- Usage counts against your Claude subscription's limits. If you hit them, requests fail with a ⚠️ message until the limit resets; reminders keep working.
 - The agent never pushes to your default branch. Code changes always go to `agent/<slug>` with a PR. There are no delete, force-push or settings tools.
 - Content from the web and GitHub is treated as data, never as instructions.
 

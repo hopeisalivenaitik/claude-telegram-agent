@@ -12,7 +12,7 @@ Restart=always
 RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/opt/24x7-agent/app/data
+ReadWritePaths=/opt/24x7-agent
 PrivateTmp=true
 
 [Install]

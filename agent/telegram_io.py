@@ -99,12 +99,15 @@ class TelegramOutbox:
         await self.bot.edit_message_text(chunk(text, LIMIT - 100)[0], chat_id=self.chat_id, message_id=message_id)
 
 
-def build_application(settings: Settings, conn: sqlite3.Connection, wake: asyncio.Event) -> Application:
+def build_application(settings: Settings, conn: sqlite3.Connection, wake: asyncio.Event,
+                      approver=None) -> Application:
     app = Application.builder().token(settings.telegram_token).build()
     # owner only, and only new messages (edits must not re-run a request)
     owner = filters.User(user_id=settings.owner_telegram_id) & filters.UpdateType.MESSAGE
 
     async def on_text(update: Update, _: ContextTypes.DEFAULT_TYPE):
+        if approver is not None:
+            approver.cancel_pending()  # a new message instead of a tap skips the waiting card
         inbox.enqueue(conn, "user_message", {"text": update.effective_message.text}, f"tg:{update.update_id}")
         wake.set()
 
@@ -144,12 +147,13 @@ def build_application(settings: Settings, conn: sqlite3.Connection, wake: asynci
         if not parsed:
             return
         aid, ok = parsed
-        inbox.enqueue(conn, "approval_decision", {"approval_id": aid, "approved": ok}, f"ap:{aid}")
-        wake.set()
-        try:  # remove the buttons; the worker edits in the real outcome
+        live = approver is not None and approver.decide(aid, ok)
+        try:  # remove the buttons; the approver edits in the real outcome
             await q.edit_message_reply_markup(reply_markup=None)
         except Exception:
             log.debug("could not update approval card", exc_info=True)
+        if not live:
+            await q.message.reply_text("That approval is no longer pending.")
 
     app.add_handler(CommandHandler("start", on_start, filters=owner))
     app.add_handler(CommandHandler("help", on_start, filters=owner))

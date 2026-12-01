@@ -5,7 +5,7 @@ import json
 import sqlite3
 from datetime import datetime, timedelta
 
-from agent.util import iso, parse_iso
+from agent.util import iso
 
 
 def create_approval(conn: sqlite3.Connection, *, thread_id: int, tool_use_id: str, tool_name: str,
@@ -22,20 +22,14 @@ def get(conn: sqlite3.Connection, id: int) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM approvals WHERE id=?", (id,)).fetchone()
 
 
-def pending_for_thread(conn: sqlite3.Connection, thread_id: int) -> sqlite3.Row | None:
-    return conn.execute(
-        "SELECT * FROM approvals WHERE thread_id=? AND status='pending' ORDER BY id DESC LIMIT 1", (thread_id,)
-    ).fetchone()
-
-
 def resolve(conn: sqlite3.Connection, id: int, status: str) -> bool:
     assert status in ("approved", "rejected", "expired")
     return conn.execute("UPDATE approvals SET status=? WHERE id=? AND status='pending'", (status, id)).rowcount == 1
 
 
-def expired(conn: sqlite3.Connection, now: datetime) -> list[sqlite3.Row]:
-    rows = conn.execute("SELECT * FROM approvals WHERE status='pending'").fetchall()
-    return [r for r in rows if parse_iso(r["expires_at"]) < now]
+def expire_all_pending(conn: sqlite3.Connection) -> int:
+    """At startup: nothing can still be waiting on a card from before the restart."""
+    return conn.execute("UPDATE approvals SET status='expired' WHERE status='pending'").rowcount
 
 
 def set_message_id(conn: sqlite3.Connection, id: int, message_id: int) -> None:

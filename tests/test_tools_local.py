@@ -42,14 +42,9 @@ async def test_list_and_cancel(ctx, reg):
     assert (await reg.get("cancel_reminder").handler(ctx, {"reminder_id": tid})).startswith("Error:")
 
 
-def test_api_definitions_include_server_tools_and_strict(reg):
-    defs = reg.api_definitions()
-    types = [d.get("type") for d in defs]
-    assert "web_search_20260209" in types and "web_fetch_20260209" in types
-    custom = [d for d in defs if "input_schema" in d]
-    assert custom and all(d["strict"] is True for d in custom)
-    for d in custom:
-        s = d["input_schema"]
+def test_tool_schemas_are_strict(reg):
+    for name in ["create_reminder", "list_reminders", "cancel_reminder", "remember", "forget"]:
+        s = reg.get(name).input_schema
         assert s["additionalProperties"] is False and set(s["required"]) == set(s["properties"])
 
 

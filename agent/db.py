@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS timers(
   rrule TEXT, timezone TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
   dtstart TEXT, last_fired_at TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS memory(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS threads(id INTEGER PRIMARY KEY, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS threads(id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, session_id TEXT);
 CREATE TABLE IF NOT EXISTS conversation(
   id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES threads(id), role TEXT NOT NULL,
   content TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -33,6 +33,8 @@ CREATE INDEX IF NOT EXISTS idx_conv_thread ON conversation(thread_id, id);
 
 def migrate(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    if "session_id" not in {r[1] for r in conn.execute("PRAGMA table_info(threads)")}:
+        conn.execute("ALTER TABLE threads ADD COLUMN session_id TEXT")  # DBs from before the CLI switch
     conn.commit()
 
 
